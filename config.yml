@@ -4,7 +4,7 @@ data_root: /home/rooda/Datasets
 # Project data, versioned. Everything this pipeline writes lives under
 # data/<version>/: the published artifacts sit directly in that folder, with
 # climate/ and figures/ beside them.
-version: "v121"
+version: "v13"
 
 # Gauge ID formatting
 gauge_id_zfill: 8
@@ -28,9 +28,6 @@ period_ref_climate: ["1990-01-01", "2019-12-31"]
 prcp_factor_period: ["1981-01-01", "2010-12-31"]
 prcp_factor_cap: 2.5
 prcp_factor_floor_period: ["2000-01-01", "2025-12-31"]
-
-# Whether nb07 extracts the CMIP6 projections into climate/future/ 
-climate_projections: false
 
 ## Whether nb05 shows the manual-review widgets
 qc_manual_review: false
@@ -58,6 +55,8 @@ dirs:
   glacier_outlines: "glacier_outlines"
   glacier_thickness: "glacier_thickness"
   lai: "lai"
+  precipe: "precipe"  # pRecipe v10 yearly products
+  evapore: "evapore"  # evapoRe v12 yearly products
   gleam: "gleam"
 
 # Raw inputs, each relative to the `dirs` entry named in its comment. These are
@@ -73,6 +72,8 @@ inputs:
   prcp_factor: "pr_factor_CHELSA21_ERA5_monthly_025deg.nc"  # dirs.chelsa            — monthly factors CHELSA / ERA5
   lai_climatology: "GIMMS_LAI4g_V1.2_SA_1982_2020_climatology.nc"  # dirs.lai        — 12-month LAI climatology (06)
   gleam: "{variable}_{year}_GLEAM_v4.3a_YR.nc"              # dirs.gleam            — one file per variable and year (06)
+  precipe: "*_tp_mm_*_025_yearly.nc"                         # dirs.precipe          — calendar-year totals, first/last month in the name (09)
+  evapore: "*_mm_land_*_025_yearly.nc"                       # dirs.evapore          — same layout, variable e or pet in the name (09)
 
 # Glacier mosaics read by 06_basins_attributes.ipynb. 
 outputs:
@@ -150,3 +151,8 @@ sig_low_flow_factor: 0.2      # low flow  = Q < this x the mean daily flow
 sig_fdc_percentiles: [0.33, 0.66]   # log-flow percentiles bounding the FDC slope
 sig_recession_min_length: 5   # consecutive declining days before a spell counts as a recession
 sig_rolling_window: 7         # centred window the annual flow extremes are picked from, in days
+
+## Precipitation and evaporation products (09): mean annual value per pRecipe/evapoRe product over period_ref_climate
+climate_min_years: 25        # complete calendar years a product needs, per basin, inside period_ref_climate
+climate_min_coverage: 0.9    # fraction of the basin area a product must cover for a year to count
+climate_exclude_products: ["sith-v2"]   # evapoRe SiTH v2: values ~40x the other products (unapplied 'scale factor' attribute), unusable as distributed
