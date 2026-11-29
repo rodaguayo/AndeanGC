@@ -34,7 +34,7 @@ The data processing pipeline consists of nine notebooks in the [`processing/`](p
 - [`05_streamflow_qc.ipynb`](processing/05_streamflow_qc.ipynb): Performs automatic and visual/manual quality check on streamflow time series using `saqc`
 - [`06_basins_attributes.ipynb`](processing/06_basins_attributes.ipynb): Extracts multiple basin attributes (topographic, climatic, glacier, land cover, dams, leaf area index)
 - [`07_basins_climate.ipynb`](processing/07_basins_climate.ipynb): Processes historical climate time series from ERA5 reanalysis (CHELSA-corrected precipitation) for selected basins
-- [`08_hydro_signatures.ipynb`](processing/08_hydro_signatures.ipynb): Computes the CAMELS hydrological signature set per catchment from the QC'd streamflow and the CHELSA-corrected ERA5 precipitation, over the same reference period as the climate attributes (`config.yml:period_ref_climate`)
+- [`08_hydro_signatures.ipynb`](processing/08_hydro_signatures.ipynb): Computes the CAMELS hydrological signature set per catchment from the QC'd streamflow and the CHELSA-corrected ERA5 precipitation, over the same reference period as the climate attributes (`config.yml:period_ref`)
 - [`09_climate_products.ipynb`](processing/09_climate_products.ipynb): Mean annual precipitation per catchment from every pRecipe product, and actual and potential evaporation from every evapoRe product.
 
 Stage order matters: notebooks 03–06 read and overwrite the same three artifacts in place, so
