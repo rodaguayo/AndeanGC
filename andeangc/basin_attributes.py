@@ -193,15 +193,19 @@ def glacier_cover(shape: gpd.GeoDataFrame, rgi_version: str, epsg_utm: int = 327
 
 
 def glacier_attributes(shape: gpd.GeoDataFrame, epsg_utm: int = 32719) -> gpd.GeoDataFrame:
-    """Glacier mass balance rate (mm w.e./yr) and ice volume (km3) per basin.
+    """Glacier mass balance rate and its error (mm w.e./yr) and ice volume (km3) per basin.
 
     `glacier_dhdt` is the basin-wide water equivalent of glacier mass change:
     the per-glacier specific mass balance of Hugonnet et al. (2021) (`dmdtda`,
     m w.e./yr over `cfg.glacier_mb_period`), weighted by the area of each glacier
     that lies inside the basin and divided by `basin_area`. Ice-free area counts
     as 0, so it is the glacier-area mean x glacier fraction, and a glacier split
-    by a divide contributes to each basin only the part it has there. The
-    volumes are sums, so they are totals for the glaciers inside the basin.
+    by a divide contributes to each basin only the part it has there.
+    `glacier_dhdt_err` aggregates the per-glacier 1-sigma error (`err_dmdtda`,
+    density conversion included) the same way, i.e. as a linear sum: the errors
+    are taken as fully correlated within a basin, an upper bound -- Hugonnet et
+    al. (2021) reduce it for spatial correlation when they aggregate regions.
+    The volumes are sums, so they are totals for the glaciers inside the basin.
 
     The table is keyed by RGI 6.0 id, so it pairs only with `cfg.rgi_version`
     outlines of that release. A glacier with no rate raises rather than counting
@@ -211,7 +215,7 @@ def glacier_attributes(shape: gpd.GeoDataFrame, epsg_utm: int = 32719) -> gpd.Ge
     outputs = cfg.outputs
 
     rates = pd.read_parquet(cfg.data_dir('glacier_dhdt') / cfg.inputs['glacier_mb'])
-    rates = rates.loc[rates["period"] == cfg.glacier_mb_period, "dmdtda"] * 1000  # m -> mm w.e./yr
+    rates = rates.loc[rates["period"] == cfg.glacier_mb_period, ["dmdtda", "err_dmdtda"]] * 1000  # m -> mm w.e./yr
 
     outlines = glacier_outlines(cfg.rgi_version, crs=shape.crs)[["RGIId", "geometry"]]
     missing = ~outlines["RGIId"].isin(rates.index)
@@ -221,10 +225,11 @@ def glacier_attributes(shape: gpd.GeoDataFrame, epsg_utm: int = 32719) -> gpd.Ge
 
     pieces = gpd.overlay(shape[["gauge_id", "geometry"]], outlines, how="intersection", keep_geom_type=True)
     area = pieces.to_crs(epsg=epsg_utm).area / 1e6  # km2, UTM 19S as in glacier_cover
-    mass = (area * rates.reindex(pieces["RGIId"]).to_numpy()).groupby(pieces["gauge_id"]).sum()
+    mass = rates.reindex(pieces["RGIId"]).mul(area.to_numpy(), axis=0).groupby(pieces["gauge_id"].to_numpy()).sum()
+    mass = mass.reindex(shape["gauge_id"]).fillna(0)  # a basin with no ice reads 0
     shape = shape.copy()
-    shape["glacier_dhdt"] = (mass.reindex(shape["gauge_id"]).fillna(0).to_numpy()  # a basin with no ice reads 0
-                             / shape["basin_area"].to_numpy())
+    for attribute, column in (("glacier_dhdt", "dmdtda"), ("glacier_dhdt_err", "err_dmdtda")):
+        shape[attribute] = mass[column].to_numpy() / shape["basin_area"].to_numpy()
 
     for attribute, output in (("glacier_volume_M22", 'glacier_volume_millan'),
                               ("glacier_volume_F19", 'glacier_volume_farinotti')):
