@@ -74,7 +74,7 @@ pixi shell
 If you use this dataset, please cite:
 
 ```
-Aguayo, R., Zekollari, H., van Tiel, M., Bolibar, J., Van Tricht, L., Ayala Ramos, A. I., & Ultee, L. (2026). Andean Glacierized Catchment (Andean-GC) dataset (Version v1.2.1) [Data set]. Zenodo. https://doi.org/10.5281/zenodo.18035800
+Aguayo, R., Zekollari, H., van Tiel, M., Bolibar, J., Van Tricht, L., Ayala Ramos, A. I., & Ultee, L. (2026). Andean Glacierized Catchment (Andean-GC) dataset (Version v1.3) [Data set]. Zenodo. https://doi.org/10.5281/zenodo.18035800
 ```
 
 Machine-readable metadata is in [CITATION.cff](CITATION.cff); GitHub renders it as the "Cite this repository" button and can export BibTeX or APA from it.
