@@ -37,6 +37,7 @@ rgi_versions: ["RGI60", "RGI70"]  # glacier area computed as an attribute for ea
 rgi_version: "RGI60"              # the one that filters basins (must be in rgi_versions)
 rgi_regions: [16, 17]             # RGI first-order regions covering the Andes
 glacier_threshold: 0.1
+glacier_mb_period: "2000-01-01_2020-01-01"  # Hugonnet et al. (2021) period behind glacier_dhdt (06)
 
 # DEM
 dem_resolution: 90
@@ -74,10 +75,10 @@ inputs:
   gleam: "{variable}_{year}_GLEAM_v4.3a_YR.nc"              # dirs.gleam            — one file per variable and year (06)
   precipe: "*_tp_mm_*_025_yearly.nc"                         # dirs.precipe          — calendar-year totals, first/last month in the name (09)
   evapore: "*_mm_land_*_025_yearly.nc"                       # dirs.evapore          — same layout, variable e or pet in the name (09)
+  glacier_mb: "hugonnet_2021_ds_rgi60_pergla_rates_10_20_worldwide_filled.parquet"  # dirs.glacier_dhdt — per-glacier mass balance, RGI 6.0 ids (06)
 
 # Glacier mosaics read by 06_basins_attributes.ipynb. 
 outputs:
-  glacier_dhdt: "dhdt_2000_2020_hugonnet.tif"                # -> dirs.glacier_dhdt
   glacier_volume_millan: "volume_millan_2022_100m.tif"       # -> dirs.glacier_thickness
   glacier_volume_farinotti: "volume_Farinotti_2019_200m.tif" # -> dirs.glacier_thickness
 
