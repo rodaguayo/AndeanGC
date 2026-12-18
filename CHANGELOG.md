@@ -2,6 +2,16 @@
 
 ---
 
+## v1.3 — 2026-12-18
+
+- **Added** — `AndeanGC_climate.csv`: mean annual precipitation, actual and potential evaporation (1996–2025) per catchment from 20 pRecipe v10 and 10 evapoRe v12 products, beside the primary `prcp_mean_ERA5CHELSA` and `et_mean_GLEAM` (new stage `09_climate_products.ipynb`).
+- **Breaking** — reference period moved from 1990–2019 to 1996–2025: every climate attribute in `AndeanGC_metadata.csv` and every signature in `AndeanGC_signatures.csv` changes value.
+- **Changed** — `glacier_dhdt` built from the Hugonnet et al. (2021) per-glacier rates weighted by RGI v6.0 area in the basin, not the gridded dh/dt. Unit corrected to mm w.e./year.
+- **Added** — `glacier_dhdt_err`: 1σ error of `glacier_dhdt` from the Hugonnet et al. (2021) per-glacier errors, aggregated the same way.
+- **Breaking** — `climate/historical/AndeanGC_ep_ERA5.parquet` renamed `AndeanGC_pet_ERA5.parquet`; it, `pet_mean_ERA5` and `aridity_ERA5CHELSA` now use ERA5's own potential evaporation instead of Hargreaves–Samani from ERA5 temperature.
+
+---
+
 ## v1.2.1 — 2026-11-16
 
 - **Breaking** — ERA5 precipitation corrected with CHELSA V2.1 monthly factors 

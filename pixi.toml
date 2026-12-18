@@ -79,7 +79,9 @@ python tools/run_pipeline.py \
   processing/06_basins_attributes.ipynb \
   processing/07_basins_climate.ipynb \
   processing/08_hydro_signatures.ipynb \
+  processing/09_climate_products.ipynb \
   figures/figure01_map_data.ipynb \
   figures/figure02_stats.ipynb \
-  figures/figure03_hydro.ipynb\
+  figures/figure03_hydro.ipynb \
+  figures/figure04_climate.ipynb\
 """

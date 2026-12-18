@@ -129,7 +129,7 @@ def era5_reference_stack(period: Sequence[str] | None = None) -> xr.Dataset:
     the archive is stamped with the span it was downloaded with, which runs
     past the end of the published period.
     """
-    period = period or cfg.period_ref_climate
+    period = period or cfg.period_ref
     pattern = cfg.inputs['era5'].format(variable="*")
 
     stack = xr.open_mfdataset(str(cfg.data_dir('era5') / pattern))
@@ -157,7 +157,7 @@ def gleam_reference_stack(shape: gpd.GeoDataFrame | None = None,
     lat/lon, which is renamed to y/x so that `clip_to` and `exact_extract` both
     find the spatial dimensions.
     """
-    period = period or cfg.period_ref_climate
+    period = period or cfg.period_ref
     pattern = cfg.inputs['gleam'].format(variable="*", year="*")
 
     stack = xr.open_mfdataset(str(cfg.data_dir('gleam') / pattern))
@@ -165,15 +165,25 @@ def gleam_reference_stack(shape: gpd.GeoDataFrame | None = None,
     return clip_to(stack, shape) if shape is not None else stack
 
 
+def glacier_outlines(rgi_version: str, crs=None) -> gpd.GeoDataFrame:
+    """The RGI outlines of `cfg.rgi_regions`, one row per glacier, in `crs` if given."""
+    outlines = pd.concat([gpd.read_file(cfg.data_dir('glacier_outlines') / f"{rgi_version}_{region}.shp")
+                          for region in cfg.rgi_regions], ignore_index=True)
+    return outlines.to_crs(crs) if crs is not None else outlines
+
+
+def glacier_ice(rgi_version: str, crs=None):
+    """The RGI outlines of `cfg.rgi_regions` dissolved into one geometry, in `crs` if given."""
+    return glacier_outlines(rgi_version, crs).union_all()
+
+
 def glacier_cover(shape: gpd.GeoDataFrame, rgi_version: str, epsg_utm: int = 32719) -> pd.Series:
     """Glacier cover per basin, as a percentage of `basin_area`, from the RGI outlines.
-    
+
     A basin that touches no outline gets 0, not NaN: an ice-free basin has a
     glacier cover, and it is zero.
     """
-    outlines = pd.concat([gpd.read_file(cfg.data_dir('glacier_outlines') / f"{rgi_version}_{region}.shp")
-                          for region in cfg.rgi_regions])
-    ice = outlines.union_all()
+    ice = glacier_ice(rgi_version)
 
     cover = pd.Series(0.0, index=shape.index)
     touching = shape[shape.intersects(ice)]
@@ -182,18 +192,44 @@ def glacier_cover(shape: gpd.GeoDataFrame, rgi_version: str, epsg_utm: int = 327
     return cover.fillna(0)
 
 
-def glacier_attributes(shape: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
-    """Elevation change rate (mm/yr) and ice volume (km3) per basin.
+def glacier_attributes(shape: gpd.GeoDataFrame, epsg_utm: int = 32719) -> gpd.GeoDataFrame:
+    """Glacier mass balance rate and its error (mm w.e./yr) and ice volume (km3) per basin.
 
-    dhdt is an average over the basin; the volumes are sums, so they are totals
-    for the glaciers inside it. The dhdt mosaic is in mm/yr, 1000x the m/yr of
-    the Hugonnet et al. (2021) tiles it was built from, and ice-free cells hold 0
-    rather than nodata, so the mean is taken over the whole basin, not the ice.
+    `glacier_dhdt` is the basin-wide water equivalent of glacier mass change:
+    the per-glacier specific mass balance of Hugonnet et al. (2021) (`dmdtda`,
+    m w.e./yr over `cfg.glacier_mb_period`), weighted by the area of each glacier
+    that lies inside the basin and divided by `basin_area`. Ice-free area counts
+    as 0, so it is the glacier-area mean x glacier fraction, and a glacier split
+    by a divide contributes to each basin only the part it has there.
+    `glacier_dhdt_err` aggregates the per-glacier 1-sigma error (`err_dmdtda`,
+    density conversion included) the same way, i.e. as a linear sum: the errors
+    are taken as fully correlated within a basin, an upper bound -- Hugonnet et
+    al. (2021) reduce it for spatial correlation when they aggregate regions.
+    The volumes are sums, so they are totals for the glaciers inside the basin.
+
+    The table is keyed by RGI 6.0 id, so it pairs only with `cfg.rgi_version`
+    outlines of that release. A glacier with no rate raises rather than counting
+    as 0: the "filled" release has a rate for every RGI 6.0 glacier, so a missing
+    one means the outlines and the table disagree.
     """
     outputs = cfg.outputs
 
-    dhdt = open_raster(cfg.data_dir('glacier_dhdt') / outputs['glacier_dhdt'], shape)  # in mm/yr
-    shape = polygon_extract.extract_attributes(dhdt, shape, "glacier_dhdt", fun="mean")
+    rates = pd.read_parquet(cfg.data_dir('glacier_dhdt') / cfg.inputs['glacier_mb'])
+    rates = rates.loc[rates["period"] == cfg.glacier_mb_period, ["dmdtda", "err_dmdtda"]] * 1000  # m -> mm w.e./yr
+
+    outlines = glacier_outlines(cfg.rgi_version, crs=shape.crs)[["RGIId", "geometry"]]
+    missing = ~outlines["RGIId"].isin(rates.index)
+    if missing.any():
+        raise ValueError(f"{missing.sum()} {cfg.rgi_version} glaciers have no Hugonnet rate "
+                         f"for {cfg.glacier_mb_period}, e.g. {outlines.loc[missing, 'RGIId'].iloc[0]}")
+
+    pieces = gpd.overlay(shape[["gauge_id", "geometry"]], outlines, how="intersection", keep_geom_type=True)
+    area = pieces.to_crs(epsg=epsg_utm).area / 1e6  # km2, UTM 19S as in glacier_cover
+    mass = rates.reindex(pieces["RGIId"]).mul(area.to_numpy(), axis=0).groupby(pieces["gauge_id"].to_numpy()).sum()
+    mass = mass.reindex(shape["gauge_id"]).fillna(0)  # a basin with no ice reads 0
+    shape = shape.copy()
+    for attribute, column in (("glacier_dhdt", "dmdtda"), ("glacier_dhdt_err", "err_dmdtda")):
+        shape[attribute] = mass[column].to_numpy() / shape["basin_area"].to_numpy()
 
     for attribute, output in (("glacier_volume_M22", 'glacier_volume_millan'),
                               ("glacier_volume_F19", 'glacier_volume_farinotti')):
