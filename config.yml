@@ -4,7 +4,7 @@ data_root: /home/rooda/Datasets
 # Project data, versioned. Everything this pipeline writes lives under
 # data/<version>/: the published artifacts sit directly in that folder, with
 # climate/ and figures/ beside them.
-version: "v13"
+version: "v14"
 
 # Gauge ID formatting
 gauge_id_zfill: 8
@@ -33,11 +33,9 @@ prcp_factor_floor_period: ["2000-01-01", "2025-12-31"]
 qc_manual_review: false
 
 # RGI version + glacier thresholds
-rgi_versions: ["RGI60", "RGI70"]  # glacier area computed as an attribute for each
-rgi_version: "RGI60"              # the one that filters basins (must be in rgi_versions)
+rgi_version: "RGI70"              # outlines that give glacier_cover_<rgi_version>, and select the basins; the glacier_dhdt rasters are built on RGI70
 rgi_regions: [16, 17]             # RGI first-order regions covering the Andes
 glacier_threshold: 0.1
-glacier_mb_period: "2000-01-01_2020-01-01"  # Hugonnet et al. (2021) period behind glacier_dhdt (06)
 
 # DEM
 dem_resolution: 90
@@ -50,7 +48,6 @@ dirs:
   cmip6_raw: "cmip6"    # GDPCIR as downloaded, bias-corrected to raw ERA5
   chelsa: "pr_highres"
   land_cover: "land_cover"
-  admin: "admin"
   dams: "dams"
   glacier_dhdt: "glacier_dhdt"
   glacier_outlines: "glacier_outlines"
@@ -75,12 +72,9 @@ inputs:
   gleam: "{variable}_{year}_GLEAM_v4.3a_YR.nc"              # dirs.gleam            — one file per variable and year (06)
   precipe: "*_tp_mm_*_025_yearly.nc"                         # dirs.precipe          — calendar-year totals, first/last month in the name (09)
   evapore: "*_mm_land_*_025_yearly.nc"                       # dirs.evapore          — same layout, variable e or pet in the name (09)
-  glacier_mb: "hugonnet_2021_ds_rgi60_pergla_rates_10_20_worldwide_filled.parquet"  # dirs.glacier_dhdt — per-glacier mass balance, RGI 6.0 ids (06)
-
-# Glacier mosaics read by 06_basins_attributes.ipynb. 
-outputs:
-  glacier_volume_millan: "volume_millan_2022_100m.tif"       # -> dirs.glacier_thickness
-  glacier_volume_farinotti: "volume_Farinotti_2019_200m.tif" # -> dirs.glacier_thickness
+  glacier_dhdt: "hugonnet_2021_dmdt_rgi70_filled_andes.tif"          # dirs.glacier_dhdt — 2000-2020, mm w.e./yr, 0 outside ice, ready to average (06)
+  glacier_dhdt_err: "hugonnet_2021_dmdt_err_rgi70_filled_andes.tif"  # dirs.glacier_dhdt — its 1-sigma error, same unit and grid (06)
+  glacier_volume: "iceboostv2_compiled_rgi70G.parquet"      # dirs.glacier_thickness — IceBoost v2 per-glacier ice volume, RGI 7.0 ids (06)
 
 # Basin delineation
 snap_dist: 20         # pour-point snap distance to nearest stream
@@ -156,4 +150,5 @@ sig_rolling_window: 7         # centred window the annual flow extremes are pick
 ## Precipitation and evaporation products (09): mean annual value per pRecipe/evapoRe product over period_ref
 climate_min_years: 23        # complete calendar years a product needs, per basin, inside period_ref (>= 75% of 30)
 climate_min_coverage: 0.9    # fraction of the basin area a product must cover for a year to count
+climate_gap_fraction: 0.1     # a cell-year below this x the cell's median over period_ref is a gap (zero-filled or partial year), not a dry year
 climate_exclude_products: ["sith-v2"]   # evapoRe SiTH v2: values ~40x the other products (unapplied 'scale factor' attribute), unusable as distributed
