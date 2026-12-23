@@ -214,7 +214,7 @@ GLEAM_BASE = {"E": 100.0, "Ep": 1000.0}  # + the year, so every file is identifi
 @pytest.fixture
 def gleam_files(tmp_path):
     """One file per variable and year, over a grid wider than the basins below."""
-    lat, lon = np.array([1.5, 0.5]), np.array([10.5, 11.5, 12.5])  # north-up, as the real files are
+    lat, lon = np.array([1.5, 0.5]), np.array([10.5, 11.5, 12.5, 13.5])  # north-up, as the real files are
 
     for year in GLEAM_YEARS:
         for variable, base in GLEAM_BASE.items():
@@ -226,7 +226,7 @@ def gleam_files(tmp_path):
 
 
 def gleam_basins():
-    """Two basins over the left-hand column, leaving the third one outside."""
+    """Two basins over the two left-hand columns; the third is the one-cell pad, the fourth is outside."""
     return gpd.GeoDataFrame({"gauge_id": ["left", "middle"],
                              "geometry": [box(10.0, 0.0, 11.0, 2.0), box(11.0, 0.0, 12.0, 2.0)]},
                             crs="EPSG:4326")
@@ -254,7 +254,7 @@ def test_the_global_grid_is_cut_down_to_the_basins(gleam_files):
     """Without this the notebook reads every year of a global 0.1 degree grid."""
     stack = ba.gleam_reference_stack(gleam_basins(), period=["1990-01-01", "1990-12-31"])
 
-    assert stack.sizes["x"] == 2  # the third column is outside the basins
+    assert stack.sizes["x"] == 3  # the two under the basins plus the one-cell pad; the fourth is cut
     assert stack.sizes["y"] == 2
 
 
@@ -264,3 +264,59 @@ def test_the_axes_are_renamed_so_the_extraction_finds_them(gleam_files):
 
     assert {"x", "y"} <= set(stack.dims)
     assert not {"lat", "lon"} & set(stack.dims)
+
+
+def test_glacier_mass_change_is_the_plain_area_weighted_mean_of_the_ready_rasters(tmp_path, monkeypatch):
+    """No unit or mask is applied here: a basin half on ice of -800 and half on 0 reads -400.
+
+    `tall` spans 60 degrees of latitude with ice only in its southern half, where the pixels are
+    smaller, so it must read less than half.
+    """
+    monkeypatch.setattr(cfg, "data_dir", lambda key: tmp_path)
+    xs, ys = np.arange(-79.5, -69), np.arange(-0.5, -60, -1)
+    ice = np.where((ys[:, None] < -30) & (xs[None, :] < -75), 1.0, 0.0)
+    for key, value in (("glacier_dhdt", -800.0), ("glacier_dhdt_err", 100.0)):
+        raster = xr.DataArray((ice * value).astype("float32"), dims=("y", "x"), coords={"y": ys, "x": xs})
+        raster.rio.write_crs("EPSG:4326").rio.to_raster(tmp_path / cfg.inputs[key])
+    basins = gpd.GeoDataFrame({"gauge_id": ["half", "tall", "dry"]}, crs="EPSG:4326",
+                              geometry=[box(-76, -41, -74, -40), box(-78, -60, -76, 0), box(-74, -41, -72, -40)])
+
+    out = ba.glacier_mass_change(basins).set_index("gauge_id")
+
+    assert out["glacier_dhdt"]["half"] == pytest.approx(-400)
+    assert out["glacier_dhdt_err"]["half"] == pytest.approx(50)
+    south = (np.sin(np.radians(60)) - np.sin(np.radians(30))) / np.sin(np.radians(60))
+    assert out["glacier_dhdt"]["tall"] == pytest.approx(-800 * south, rel=1e-3)
+    assert out["glacier_dhdt"]["dry"] == 0
+
+
+@pytest.mark.parametrize("north_up", [True, False])
+def test_clip_keeps_edge_cells_whose_centre_is_outside_the_box(north_up):
+    """A basin ending 0.2 of a cell past a centre still overlaps the next cell: it must be kept,
+    whichever way the raster's y axis runs."""
+    xs = np.arange(0.5, 10)                                      # cell centres 0.5 ... 9.5
+    ys = xs[::-1] if north_up else xs
+    raster = xr.DataArray(np.ones((10, 10)), coords={"y": ys, "x": xs}, dims=("y", "x"))
+    basin = gpd.GeoDataFrame(geometry=[box(2.7, 2.7, 6.2, 6.2)], crs="EPSG:4326")
+
+    clipped = ba.clip_to(raster, basin)
+
+    assert {2.5, 6.5} <= set(clipped.x.values.tolist())         # centres outside the box, cells overlapping it
+    assert {2.5, 6.5} <= set(clipped.y.values.tolist())
+
+
+def test_land_cover_forest_is_111_to_126_and_open_sea_is_left_out(tmp_path):
+    """Moss/lichen (100) is not forest, and open sea (200) is not part of the basin's land:
+    over forest, moss, sea and shrubs, forest and shrubs are a third each."""
+    codes = np.array([[[111, 100], [200, 20]]], dtype="uint8")
+    raster = xr.DataArray(codes, dims=("band", "y", "x"),
+                          coords={"band": [1], "y": [1.5, 0.5], "x": [10.5, 11.5]})
+    path = tmp_path / cfg.inputs["land_cover"]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    raster.rio.write_crs("EPSG:4326").rio.to_raster(path)
+    basin = gpd.GeoDataFrame({"gauge_id": ["all"], "geometry": [box(10.0, 0.0, 12.0, 2.0)]}, crs="EPSG:4326")
+
+    out = ba.land_cover_attributes(basin).loc["all"]
+
+    assert out["forest_cover"] == pytest.approx(100 / 3)
+    assert out["shrubs_veg_cover"] == pytest.approx(100 / 3)

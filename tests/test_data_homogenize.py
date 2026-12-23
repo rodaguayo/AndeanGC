@@ -325,3 +325,35 @@ def test_glacioclim_day_short_of_measured_hours_is_dropped(tmp_path):
 
 def test_glacioclim_on_no_input_returns_an_empty_frame():
     assert data_homogenize.read_glacioclim_files([], "X").empty
+
+
+def test_only_short_gaps_inside_a_record_are_filled():
+    """A 2-day gap is interpolated; a 3-day gap stays fully empty (not its first two days),
+    and nothing is filled before the first or after the last observation."""
+    nan = float("nan")
+    data = pd.DataFrame({"g": [nan, 1.0, nan, nan, 4.0, nan, nan, nan, 8.0, nan, nan]})
+
+    out = data_homogenize.fill_short_gaps(data, max_gap=2)["g"].tolist()
+
+    assert out[1:5] == [1.0, 2.0, 3.0, 4.0]                       # 2-day gap filled linearly
+    assert all(pd.isna(v) for v in out[5:8])                      # 3-day gap left alone
+    assert pd.isna(out[0]) and pd.isna(out[9]) and pd.isna(out[10])  # no fill outside the record
+
+
+def test_workbooks_of_one_station_are_combined_in_priority_order():
+    """The preferred operator wins on overlap and the other workbook fills its gaps, whatever
+    the file order; a longer record outranks a shorter one from the same kind of operator."""
+    dates = pd.date_range("2020-01-01", periods=3)
+    nan = float("nan")
+    data = pd.concat([pd.Series([1.0, nan, nan], dates, name="A"),       # other operator, short
+                      pd.Series([nan, 5.0, 6.0], dates, name="A"),       # preferred
+                      pd.Series([9.0, 9.0, 9.0], dates, name="A"),       # other operator, longer
+                      pd.Series([7.0, 7.0, 7.0], dates, name="B")], axis=1)
+    metadata = pd.DataFrame({"gauge_name": ["A", "A", "A", "B"], "operator": ["x", "SENAMHI", "y", "SENAMHI"],
+                             "gauge_lat": [1.0, 2.0, 3.0, 4.0], "days_with_data": [1, 2, 3, 3]})
+
+    ranked, out = data_homogenize.combine_workbooks(metadata, data, metadata.operator.eq("SENAMHI"))
+
+    assert out["A"].tolist() == [9.0, 5.0, 6.0]       # preferred wins; its gap filled by the longer record
+    assert out["B"].tolist() == [7.0, 7.0, 7.0]
+    assert ranked.groupby("gauge_name").gauge_lat.first()["A"] == 2.0   # metadata of the winner
