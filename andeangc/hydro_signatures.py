@@ -187,6 +187,9 @@ def flow_spell_stats(q: pd.Series, exceeded: pd.Series) -> tuple[float, float]:
     joins the days on either side of it into one spell. That is the reference
     behaviour too, and it is why `duration` is the less trustworthy of the pair
     on a broken record.
+
+    A gauge with no spell has no duration: NaN, not 0 (a spell lasts at least
+    one day). Its frequency is still a real 0.
     """
     if q.empty:
         return np.nan, np.nan
@@ -194,7 +197,7 @@ def flow_spell_stats(q: pd.Series, exceeded: pd.Series) -> tuple[float, float]:
     spells = (exceeded != exceeded.shift()).cumsum()[exceeded]
     lengths = spells.groupby(spells).size()
     frequency = float(exceeded.sum() / len(q) * DAYS_PER_YEAR)
-    duration = float(lengths.mean()) if len(lengths) else 0.0
+    duration = float(lengths.mean()) if len(lengths) else np.nan
     return frequency, duration
 
 
