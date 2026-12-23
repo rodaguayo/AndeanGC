@@ -243,7 +243,8 @@ def land_cover_attributes(shape: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
     """Percentage of each CGLOPS-1 class per basin, named by LAND_COVER_CLASSES.
 
     The detailed forest classes are collapsed onto the single forest code
-    first. Unlike the other attributes this one returns the basins indexed by
+    first, and open sea is masked, so the percentages are of the basin's land.
+    Unlike the other attributes this one returns the basins indexed by
     gauge_id, because the fractions arrive that way.
 
     A class absent from every basin in the run gets a column of zeros rather
@@ -255,6 +256,7 @@ def land_cover_attributes(shape: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
     land_cover = open_raster(cfg.data_dir('land_cover') / cfg.inputs['land_cover'], shape)
     land_cover = land_cover.where(~((land_cover >= forest_range[0]) & (land_cover <= forest_range[1])),
                                   classes['forest_cover'])
+    land_cover = land_cover.where(land_cover != LAND_COVER_OPEN_SEA)
 
     fractions = exact_extract(land_cover, shape, ["unique", "frac"], progress=False,
                               output="pandas", include_cols=["gauge_id"])
@@ -273,11 +275,14 @@ def land_cover_attributes(shape: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
 def dam_attributes(shape: gpd.GeoDataFrame, capacity_threshold: float = 100) -> gpd.GeoDataFrame:
     """Number of large dams inside each basin.
 
-    Only dams above `capacity_threshold` count, in the units of GDAT's `Capac`
-    column.
+    Only dams whose reservoir stores more than `capacity_threshold` hm³ count. Storage is
+    GDAT's reported volume (`Volume_Rep`), or the constructed volume (`Volume_Con`) where none
+    is reported. Not `Capac`: that is installed power in MW, which counts run-of-river plants
+    and misses large reservoirs with a small powerhouse.
     """
     dams = gpd.read_file(cfg.data_dir('dams') / cfg.inputs['dams'])
-    dams = dams[dams.Capac > capacity_threshold]
+    storage = dams.Volume_Rep.fillna(dams.Volume_Con)
+    dams = dams[storage > capacity_threshold]
 
     counts = gpd.sjoin(dams, shape.reset_index(), how='inner', predicate='within')
     counts = counts.groupby('gauge_id').size()
