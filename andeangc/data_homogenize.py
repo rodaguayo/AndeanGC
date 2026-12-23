@@ -389,3 +389,47 @@ def assign_gauge_ids(
         print(f"gauge_id registry: added {len(new)} station(s): {', '.join(new)}")
 
     return [known[name] for name in names]
+
+
+def fill_short_gaps(data: pd.DataFrame, max_gap: int) -> pd.DataFrame:
+    """Linearly interpolate gaps of at most `max_gap` consecutive days, and nothing else (notebook 04).
+
+    Meant for gauges that skip weekends. pandas' `interpolate(limit=n)` alone does
+    not do this: it fills the first n days of *every* gap, however long, and carries the last
+    value forward past the end of a record. Here a gap longer than `max_gap` stays fully
+    empty, and only gaps with an observation on both sides are filled.
+    """
+    missing = data.isna()
+    runs = missing.ne(missing.shift()).cumsum()
+    gap_length = missing.apply(lambda col: col.groupby(runs[col.name]).transform("sum"))
+    filled = data.interpolate(method="linear", limit_area="inside")
+    return filled.where(~missing | (gap_length <= max_gap))
+
+
+def combine_workbooks(metadata: pd.DataFrame, data: pd.DataFrame,
+                      preferred: pd.Series) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Merge a station's several workbooks into one series, in an explicit priority (notebook 01).
+
+    `metadata` and `data` are what `process_excel_files` returns: one row and one column per
+    workbook, in the same order, columns named by station. Within a station the workbooks are
+    ranked `preferred` first, then by `days_with_data` (longest first); the top one wins where
+    they overlap and the others fill its gaps. Keeping only the first column instead left the
+    choice to the filename sort, where `DatosSerie(10)` comes before `DatosSerie(8)`.
+
+    Returns the metadata sorted by that rank, so that a later `groupby(...).first()` keeps the
+    coordinates of the workbook whose values won, and one column per station.
+    """
+    ranked = (metadata.reset_index(drop=True)
+              .assign(_position=range(len(metadata)), _preferred=preferred.to_numpy())
+              .sort_values(["gauge_name", "_preferred", "days_with_data"], ascending=[True, False, False],
+                           kind="stable"))
+
+    combined = {}
+    for name, rows in ranked.groupby("gauge_name", sort=False):
+        series = [data.iloc[:, position] for position in rows["_position"]]
+        merged = series[0]
+        for other in series[1:]:
+            merged = merged.combine_first(other)
+        combined[name] = merged
+
+    return ranked.drop(columns=["_position", "_preferred"]), pd.DataFrame(combined)
