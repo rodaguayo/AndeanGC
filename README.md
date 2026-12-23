@@ -17,7 +17,7 @@ Contains processed institutional streamflow datasets:
 | Bolivia | Zongo glacier | GLACIOCLIM | [Link](https://glacioclim.osug.fr/Donnees-des-Andes) |
 
 Additional data sources:
-- **Glacier coverage**: RGI v6.0 and v7.0
+- **Glacier coverage**: RGI v7.0
 - **Climate data**: ERA5 (1960-2025); precipitation corrected with CHELSA V2.1 monthly climatologies (1981-2010)
 - **Evaporation**: GLEAM v4.3a (1980-2025)
 - **Topography**: FABDEM (based on COPDEM)
