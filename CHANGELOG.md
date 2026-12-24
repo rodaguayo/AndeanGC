@@ -2,6 +2,26 @@
 
 ---
 
+## v1.4 — 2026-12-24
+
+- **Breaking** — basins selected by RGI v7.0 glacier cover (> 0.1%) instead of RGI v6.0: 17 gauges removed, 17 added.
+- **Breaking** — `glacier_cover_RGI60` removed from `AndeanGC_metadata.csv`; `glacier_cover_RGI70` is the only glacier cover.
+- **Changed** — `glacier_dhdt` from the Hugonnet et al. (2021) gridded dh/dt over RGI v7.0 ice (850 kg/m³), `glacier_dhdt_err` from their RGI v6.0 per-glacier errors; ice without data takes its glacier's mean.
+- **Breaking** — `glacier_volume_M22` and `glacier_volume_F19` replaced by `glacier_volume` and `glacier_volume_err` (IceBoost v2 per-glacier volumes on RGI v7.0 outlines).
+- **Changed** — `dams_count` counts reservoirs > 100 hm³ (GDAT `Volume_Rep`, else `Volume_Con`) as documented.
+- **Changed** — `AndeanGC_climate.csv`: zero-filled or partial cell-years (< 10% of the cell's median) count as missing.
+- **Changed** — PMET-obs gauges, 2020-03-31 to 2020-06-06: DGA flow replaces the release's shifted Chilean columns.
+- **Changed** — `high_q_dur` and `low_q_dur` are NaN, not 0, for gauges with no high- or low-flow events.
+- **Changed** — only gaps of ≤ 2 days inside a record are interpolated, and `days_w_data` counts observations only.
+- **Changed** — rasters clipped to the basins' bounding box padded by one cell.
+- **Changed** — `*_cover`: forest is CGLOPS classes 111–126 only, and open sea is left out of the basin area.
+- **Changed** — SENAMHI gaps filled from CAMELS-PE v2.0 (`flow_obs_m3s`); filled values agree within rounding.
+- **Changed** — SENAMHI stations with several workbooks are combined (SENAMHI first, then longest record) instead of keeping the first file; Cahua uses the Statkraft record only, about 40% lower.
+- **Changed** — La Capilla (`P00000031`): SENAMHI record recovered for 1950–1980, CAMELS-PE v2.0 only from 1981.
+- **Changed** — broken "Nº" in the names of `A00001816`, `A00002217` and `A00002822` corrected.
+
+---
+
 ## v1.3 — 2026-12-18
 
 - **Added** — `AndeanGC_climate.csv`: mean annual precipitation, actual and potential evaporation (1996–2025) per catchment from 20 pRecipe v10 and 10 evapoRe v12 products, beside the primary `prcp_mean_ERA5CHELSA` and `et_mean_GLEAM` (new stage `09_climate_products.ipynb`).
