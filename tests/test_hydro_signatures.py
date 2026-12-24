@@ -131,6 +131,14 @@ def test_flow_spells_are_counted_per_year_and_measured_in_days():
     assert duration == pytest.approx(3.0)
 
 
+def test_a_gauge_without_spells_has_no_duration():
+    """No spell means the duration is undefined, not 0 days; the frequency is a real 0."""
+    frequency, duration = hs.high_flow_stats(constant(1.0), factor=9)
+
+    assert frequency == 0.0
+    assert np.isnan(duration)
+
+
 def test_a_gappy_year_does_not_dilute_the_frequency():
     """The frequency is per day observed, not per water year admitted.
 

@@ -17,7 +17,7 @@ Contains processed institutional streamflow datasets:
 | Bolivia | Zongo glacier | GLACIOCLIM | [Link](https://glacioclim.osug.fr/Donnees-des-Andes) |
 
 Additional data sources:
-- **Glacier coverage**: RGI v6.0 and v7.0
+- **Glacier coverage**: RGI v7.0
 - **Climate data**: ERA5 (1960-2025); precipitation corrected with CHELSA V2.1 monthly climatologies (1981-2010)
 - **Evaporation**: GLEAM v4.3a (1980-2025)
 - **Topography**: FABDEM (based on COPDEM)
@@ -74,7 +74,7 @@ pixi shell
 If you use this dataset, please cite:
 
 ```
-Aguayo, R., Zekollari, H., van Tiel, M., Bolibar, J., Van Tricht, L., Ayala Ramos, A. I., & Ultee, L. (2026). Andean Glacierized Catchment (Andean-GC) dataset (Version v1.3) [Data set]. Zenodo. https://doi.org/10.5281/zenodo.18035800
+Aguayo, R., Zekollari, H., van Tiel, M., Bolibar, J., Van Tricht, L., Ayala Ramos, A. I., & Ultee, L. (2026). Andean Glacierized Catchment (Andean-GC) dataset (Version v1.4) [Data set]. Zenodo. https://doi.org/10.5281/zenodo.18035800
 ```
 
 Machine-readable metadata is in [CITATION.cff](CITATION.cff); GitHub renders it as the "Cite this repository" button and can export BibTeX or APA from it.

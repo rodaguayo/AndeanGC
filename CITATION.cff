@@ -12,8 +12,8 @@ authors:
     given-names: Rodrigo
     email: rodrigo.aguayo@vub.be
     affiliation: "Vrije Universiteit Brussel"
-version: "1.3"
-date-released: "2026-12-18"
+version: "1.4"
+date-released: "2026-12-24"
 doi: "10.5281/zenodo.18035800"
 license: MIT
 repository-code: "https://github.com/rodaguayo/AndeanGC"

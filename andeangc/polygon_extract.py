@@ -90,11 +90,18 @@ def extract_attributes(raster: xr.DataArray | xr.Dataset | str,
     if isinstance(attributes, str):
         attributes = {attributes: fun}
 
+    # A path or a Dataset is reduced to its one variable: exact_extract reads a DataArray. decode_coords
+    # keeps the CRS variable (spatial_ref) a coordinate rather than a second data variable.
     if isinstance(raster, str):
-        raster = xr.open_dataset(raster)
+        raster = xr.open_dataset(raster, decode_coords="all")
+    if isinstance(raster, xr.Dataset):
+        if len(raster.data_vars) != 1:
+            raise ValueError(f"expected a single-variable raster, got {list(raster.data_vars)}")
+        (raster,) = raster.data_vars.values()
 
-    if raster.dims[0] == "lat" or raster.dims[0] == "lon":
-        raster = raster.rio.set_spatial_dims(x_dim="lon", y_dim="lat", inplace=True)
+    # set(...), not dims[0]: a (time, lat, lon) array starts with time
+    if {"lat", "lon"} <= set(raster.dims):
+        raster = raster.rio.set_spatial_dims(x_dim="lon", y_dim="lat")
 
     stats = list(dict.fromkeys(attributes.values()))  # unique, order preserved
     ds = exact_extract(raster.load(), shapefile, stats, include_cols=["gauge_id"],

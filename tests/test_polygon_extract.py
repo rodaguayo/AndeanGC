@@ -138,3 +138,16 @@ def test_a_basin_the_extraction_misses_reads_nan_rather_than_the_previous_value(
 
     assert np.isnan(out["elev_mean"].iloc[0])
     assert out["elev_mean"].iloc[1] == 1.0
+
+
+@pytest.mark.parametrize("form", ["dataset", "path"])
+def test_a_dataset_or_a_path_gives_the_same_attribute_as_an_array(form, tmp_path):
+    """The signature promises DataArray, Dataset or a path; the last two used to raise KeyError: 0."""
+    raster = grid().to_dataset()
+    if form == "path":
+        raster.to_netcdf(tmp_path / "elev.nc")
+        raster = str(tmp_path / "elev.nc")
+
+    out = polygon_extract.extract_attributes(raster, basins(), "elev_mean")
+
+    assert out["elev_mean"].tolist() == [2.0, 1.0]

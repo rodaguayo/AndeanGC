@@ -4,8 +4,7 @@ Each function takes the basin GeoDataFrame and returns it with new columns
 attached, so they compose: ``shape = topographic_attributes(shape)``.
 `glacier_cover` is the exception on both counts — it is called from notebook 04,
 where the glacier fraction is the filter that selects the basins, and it returns
-a bare Series because that notebook computes one per RGI version and names the
-columns itself. The
+a bare Series because that notebook names the column itself. The
 climate attributes are deliberately absent — their definitions (precipitation
 concentration index, snow fraction, high/low precipitation frequency) are the
 substance of that step and stay visible in the notebook, which builds them on
@@ -39,19 +38,29 @@ LAND_COVER_CLASSES = {"forest_cover": 10,
                       "sparse_veg_cover": 60,
                       "water_cover": 80}
 
-# Codes in this closed interval are the detailed forest classes; they are
-# collapsed onto LAND_COVER_CLASSES["forest_cover"] before extraction.
-LAND_COVER_FOREST_RANGE = (100, 200)
+# Codes in this closed interval are the detailed forest classes (closed forest 111-116, open
+# forest 121-126); they are collapsed onto LAND_COVER_CLASSES["forest_cover"] before extraction.
+# 100 (moss and lichen) and 200 (open sea) lie just outside it and are not forest.
+LAND_COVER_FOREST_RANGE = (111, 126)
+
+# Open sea is masked before extraction, so the percentages are of the basin's land (fjord basins
+# reach into the sea).
+LAND_COVER_OPEN_SEA = 200
 
 
 def clip_to(raster: xr.DataArray | xr.Dataset, shape: gpd.GeoDataFrame) -> xr.DataArray | xr.Dataset:
-    """Clip a raster to the bounding box of the basins.
+    """Clip a raster to the bounding box of the basins, padded by one cell.
 
-    `total_bounds` is (minx, miny, maxx, maxy) while the rasters are stored
-    north-up, hence the flipped y slice.
+    `sel` keeps a cell by its centre, so an unpadded box drops the edge cells
+    whose centre falls outside it even where they overlap a basin. The y slice
+    follows the raster's own order (north-up or south-up).
     """
     minx, miny, maxx, maxy = shape.total_bounds
-    return raster.sel(x=slice(minx, maxx), y=slice(maxy, miny))
+    dx = abs(float(raster.x[1] - raster.x[0]))
+    dy = abs(float(raster.y[1] - raster.y[0]))
+    north_up = float(raster.y[0]) > float(raster.y[-1])
+    y = slice(maxy + dy, miny - dy) if north_up else slice(miny - dy, maxy + dy)
+    return raster.sel(x=slice(minx - dx, maxx + dx), y=y)
 
 
 def open_raster(path: str | Path, shape: gpd.GeoDataFrame | None = None, band: int = 1) -> xr.DataArray:
@@ -172,18 +181,13 @@ def glacier_outlines(rgi_version: str, crs=None) -> gpd.GeoDataFrame:
     return outlines.to_crs(crs) if crs is not None else outlines
 
 
-def glacier_ice(rgi_version: str, crs=None):
-    """The RGI outlines of `cfg.rgi_regions` dissolved into one geometry, in `crs` if given."""
-    return glacier_outlines(rgi_version, crs).union_all()
-
-
 def glacier_cover(shape: gpd.GeoDataFrame, rgi_version: str, epsg_utm: int = 32719) -> pd.Series:
     """Glacier cover per basin, as a percentage of `basin_area`, from the RGI outlines.
 
     A basin that touches no outline gets 0, not NaN: an ice-free basin has a
     glacier cover, and it is zero.
     """
-    ice = glacier_ice(rgi_version)
+    ice = glacier_outlines(rgi_version).union_all()
 
     cover = pd.Series(0.0, index=shape.index)
     touching = shape[shape.intersects(ice)]
@@ -192,49 +196,67 @@ def glacier_cover(shape: gpd.GeoDataFrame, rgi_version: str, epsg_utm: int = 327
     return cover.fillna(0)
 
 
-def glacier_attributes(shape: gpd.GeoDataFrame, epsg_utm: int = 32719) -> gpd.GeoDataFrame:
-    """Glacier mass balance rate and its error (mm w.e./yr) and ice volume (km3) per basin.
+def glacier_mass_change(shape: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
+    """`glacier_dhdt` and its 1-sigma `glacier_dhdt_err`, both basin-wide, in mm w.e./yr.
 
-    `glacier_dhdt` is the basin-wide water equivalent of glacier mass change:
-    the per-glacier specific mass balance of Hugonnet et al. (2021) (`dmdtda`,
-    m w.e./yr over `cfg.glacier_mb_period`), weighted by the area of each glacier
-    that lies inside the basin and divided by `basin_area`. Ice-free area counts
-    as 0, so it is the glacier-area mean x glacier fraction, and a glacier split
-    by a divide contributes to each basin only the part it has there.
-    `glacier_dhdt_err` aggregates the per-glacier 1-sigma error (`err_dmdtda`,
-    density conversion included) the same way, i.e. as a linear sum: the errors
-    are taken as fully correlated within a basin, an upper bound -- Hugonnet et
-    al. (2021) reduce it for spatial correlation when they aggregate regions.
-    The volumes are sums, so they are totals for the glaciers inside the basin.
-
-    The table is keyed by RGI 6.0 id, so it pairs only with `cfg.rgi_version`
-    outlines of that release. A glacier with no rate raises rather than counting
-    as 0: the "filled" release has a rate for every RGI 6.0 glacier, so a missing
-    one means the outlines and the table disagree.
+    The two rasters come ready to use from `build_ready_andes.py`, kept beside them in
+    `cfg.data_dir('glacier_dhdt')`: Hugonnet et al. (2021) in water equivalent over the RGI 7.0
+    ice, gaps filled, 0 outside it. Their mean over a basin is thus the attribute itself, with no
+    conversion, mask or fill here. Pixels are weighted by area, which on a degree grid shrinks
+    towards the pole. Averaging the error takes it as fully correlated between glaciers, which is
+    conservative for a basin with many -- Hugonnet et al. (2021) reduce it for spatial correlation
+    when they aggregate regions. It is not a strict upper bound: a glacier cut by the divide keeps
+    its whole-glacier error, which can understate that of the part inside (~1.5 times in C12288003).
     """
-    outputs = cfg.outputs
+    basins = shape[["gauge_id", "geometry"]].to_crs("EPSG:4326")
+    shape = shape.copy()
+    for attribute in ("glacier_dhdt", "glacier_dhdt_err"):
+        path = cfg.data_dir('glacier_dhdt') / cfg.inputs[attribute]
+        mean = exact_extract(str(path), basins, "mean(coverage_weight=area_spherical_km2)",
+                             include_cols=["gauge_id"], output="pandas").set_index("gauge_id")
+        shape[attribute] = mean.iloc[:, 0].reindex(shape["gauge_id"]).to_numpy()
+    return shape
 
-    rates = pd.read_parquet(cfg.data_dir('glacier_dhdt') / cfg.inputs['glacier_mb'])
-    rates = rates.loc[rates["period"] == cfg.glacier_mb_period, ["dmdtda", "err_dmdtda"]] * 1000  # m -> mm w.e./yr
 
-    outlines = glacier_outlines(cfg.rgi_version, crs=shape.crs)[["RGIId", "geometry"]]
-    missing = ~outlines["RGIId"].isin(rates.index)
-    if missing.any():
-        raise ValueError(f"{missing.sum()} {cfg.rgi_version} glaciers have no Hugonnet rate "
-                         f"for {cfg.glacier_mb_period}, e.g. {outlines.loc[missing, 'RGIId'].iloc[0]}")
+def glacier_attributes(shape: gpd.GeoDataFrame, epsg_utm: int = 32719) -> gpd.GeoDataFrame:
+    """Glacier mass change rate and ice volume per basin, each with its error.
+
+    `glacier_dhdt` and `glacier_dhdt_err` are read by `glacier_mass_change`.
+
+    `glacier_volume` (km3) is the IceBoost v2 per-glacier ice volume, each glacier
+    contributing the share of its volume that its area inside the basin is of its
+    whole area -- i.e. thickness taken as uniform over the glacier, the only split a
+    per-glacier volume allows. It is a total for the basin, not a depth.
+    `glacier_volume_err` aggregates the per-glacier error the same way, as a
+    linear sum (fully correlated, an upper bound), like `glacier_dhdt_err`.
+
+    The volume table is keyed by RGI 7.0 id, so it pairs only with `cfg.rgi_version` = RGI70
+    outlines: any other release raises. It has a volume for every Andean glacier.
+    """
+    outlines = glacier_outlines(cfg.rgi_version, crs=shape.crs)[["rgi_id", "geometry"]]
+
+    volumes = pd.read_parquet(cfg.data_dir('glacier_thickness') / cfg.inputs['glacier_volume'],
+                              columns=["vol_km3", "vol_err_km3"])
+    absent = ~outlines["rgi_id"].isin(volumes.index)
+    if absent.any():
+        example = outlines.loc[absent, "rgi_id"].iloc[0]
+        raise ValueError(f"{absent.sum()} glaciers have no IceBoost volume, e.g. {example}")
 
     pieces = gpd.overlay(shape[["gauge_id", "geometry"]], outlines, how="intersection", keep_geom_type=True)
     area = pieces.to_crs(epsg=epsg_utm).area / 1e6  # km2, UTM 19S as in glacier_cover
-    mass = rates.reindex(pieces["RGIId"]).mul(area.to_numpy(), axis=0).groupby(pieces["gauge_id"].to_numpy()).sum()
-    mass = mass.reindex(shape["gauge_id"]).fillna(0)  # a basin with no ice reads 0
-    shape = shape.copy()
-    for attribute, column in (("glacier_dhdt", "dmdtda"), ("glacier_dhdt_err", "err_dmdtda")):
-        shape[attribute] = mass[column].to_numpy() / shape["basin_area"].to_numpy()
+    shape = glacier_mass_change(shape)
 
-    for attribute, output in (("glacier_volume_M22", 'glacier_volume_millan'),
-                              ("glacier_volume_F19", 'glacier_volume_farinotti')):
-        volume = open_raster(cfg.data_dir('glacier_thickness') / outputs[output], shape)  # in km3
-        shape = polygon_extract.extract_attributes(volume, shape, attribute, fun="sum")
+    # whole-glacier area in the same projection as the pieces, for the glaciers that reach a basin only:
+    # region 16 also holds African and New Guinean ice, which has no area in UTM 19S
+    inside = outlines[outlines["rgi_id"].isin(pieces["rgi_id"])]
+    whole = pd.Series(inside.to_crs(epsg=epsg_utm).area.to_numpy() / 1e6, index=inside["rgi_id"])
+    share = area.to_numpy() / whole.reindex(pieces["rgi_id"]).to_numpy()  # of each glacier, inside the basin
+    if not np.isfinite(share).all():
+        raise ValueError("a glacier reaching a basin has no finite area in the UTM projection")
+    ice = volumes.reindex(pieces["rgi_id"]).mul(share, axis=0).groupby(pieces["gauge_id"].to_numpy()).sum()
+    ice = ice.reindex(shape["gauge_id"]).fillna(0)  # a basin with no ice reads 0
+    shape["glacier_volume"] = ice["vol_km3"].to_numpy()
+    shape["glacier_volume_err"] = ice["vol_err_km3"].to_numpy()
 
     return shape
 
@@ -243,7 +265,8 @@ def land_cover_attributes(shape: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
     """Percentage of each CGLOPS-1 class per basin, named by LAND_COVER_CLASSES.
 
     The detailed forest classes are collapsed onto the single forest code
-    first. Unlike the other attributes this one returns the basins indexed by
+    first, and open sea is masked, so the percentages are of the basin's land.
+    Unlike the other attributes this one returns the basins indexed by
     gauge_id, because the fractions arrive that way.
 
     A class absent from every basin in the run gets a column of zeros rather
@@ -255,6 +278,7 @@ def land_cover_attributes(shape: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
     land_cover = open_raster(cfg.data_dir('land_cover') / cfg.inputs['land_cover'], shape)
     land_cover = land_cover.where(~((land_cover >= forest_range[0]) & (land_cover <= forest_range[1])),
                                   classes['forest_cover'])
+    land_cover = land_cover.where(land_cover != LAND_COVER_OPEN_SEA)
 
     fractions = exact_extract(land_cover, shape, ["unique", "frac"], progress=False,
                               output="pandas", include_cols=["gauge_id"])
@@ -273,11 +297,14 @@ def land_cover_attributes(shape: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
 def dam_attributes(shape: gpd.GeoDataFrame, capacity_threshold: float = 100) -> gpd.GeoDataFrame:
     """Number of large dams inside each basin.
 
-    Only dams above `capacity_threshold` count, in the units of GDAT's `Capac`
-    column.
+    Only dams whose reservoir stores more than `capacity_threshold` hm³ count. Storage is
+    GDAT's reported volume (`Volume_Rep`), or the constructed volume (`Volume_Con`) where none
+    is reported. Not `Capac`: that is installed power in MW, which counts run-of-river plants
+    and misses large reservoirs with a small powerhouse.
     """
     dams = gpd.read_file(cfg.data_dir('dams') / cfg.inputs['dams'])
-    dams = dams[dams.Capac > capacity_threshold]
+    storage = dams.Volume_Rep.fillna(dams.Volume_Con)
+    dams = dams[storage > capacity_threshold]
 
     counts = gpd.sjoin(dams, shape.reset_index(), how='inner', predicate='within')
     counts = counts.groupby('gauge_id').size()
